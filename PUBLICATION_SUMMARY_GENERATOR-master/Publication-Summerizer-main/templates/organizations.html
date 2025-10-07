@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Google Scholar Author Lookup</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+
+  </head>
+  <body>
+    <div id="container">
+      <h1>Author Lookup</h1>
+      <div class="input-group">
+        <input
+          type="text"
+          id="authorInput"
+          placeholder="Enter an author's name"
+        />
+        <button id="fetchButton">Fetch</button>
+      </div>
+      <div id="output"></div>
+      <div id="papersContainer" style="padding: 20px"></div>
+
+      <div id="citationChartContainer">
+        <canvas id="citationChart" width="400" height="200"></canvas>
+      </div>
+    </div>
+    <div
+      id="chatbot-btn"
+      style="
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        background-color: #00aaff;
+        color: white;
+        border-radius: 50%;
+        width: 60px;
+        height: 60px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        cursor: pointer;
+        font-size: 30px;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+      "
+      onclick="toggleChatbot()"
+    >
+      💬
+    </div>
+    <script>
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyDfnKgKseLomnmxqINmxkjET1CKexLd-EY",
+        authDomain: "publication-summary-136b8.firebaseapp.com",
+        projectId: "publication-summary-136b8",
+        storageBucket: "publication-summary-136b8.appspot.com",
+        messagingSenderId: "1084087577958",
+        appId: "1:1084087577958:web:e00a69cf3a455c9c982ca7",
+        measurementId: "G-FJGJ3ZPPNR"
+      };
+  
+      // Initialize Firebase
+      firebase.initializeApp(firebaseConfig);
+      const db = firebase.firestore();
+      
+      let citationChartInstance = null; // Global variable to store the chart instance
+      document.getElementById("fetchButton").addEventListener("click", () => {
+        const authorName = document.getElementById("authorInput").value.trim();
+        const output = document.getElementById("output");
+        const papersContainer = document.getElementById("papersContainer");
+        const citationChartContainer = document.getElementById(
+          "citationChartContainer"
+        );
+        const citationChart = document.getElementById("citationChart");
+        // Clear the output and papers containe
+
+        const chartContainer = document.getElementById(
+          "citationChartContainer"
+        );
+
+        output.innerHTML = "";
+        papersContainer.innerHTML = "";
+        if (citationChartInstance) {
+          citationChartInstance.destroy();
+        }
+        chartContainer.style.display = "none"; // Hide chart initially
+
+        if (!authorName) {
+          output.textContent = "Please enter an author's name.";
+          return;
+        }
+
+        fetch(`/fetch_authors?author=${encodeURIComponent(authorName)}`)
+          .then((response) => response.json())
+          .then((data) => {
+            if (data.error) {
+              output.textContent = `Error: ${data.error}`;
+              return;
+            }
+
+            const authors = data; // Assuming 'authors' contains the list of authors
+            //  console.log(authors);
+
+            if (Array.isArray(authors)) {
+              authors.forEach((author) => {
+                // Fetch citation data for each author
+                //console.log(author.author_id);
+                fetch(
+                  `/citations?author_id=${encodeURIComponent(author.author_id)}`
+                )
+                  .then((response) => response.json())
+                  .then((citationData) => {
+                    console.log(citationData);
+                    const authorName = author.name || "Unknown Author";
+                    const authorThumbnail =
+                      citationData.author.thumbnail || "default-thumbnail.png";
+
+                    // Create a card for the author
+                    const card = document.createElement("div");
+                    card.className = "card";
+                    card.onclick = function () {
+                      fetch_citations(citationData);
+                    };
+
+                    // Create the thumbnail element
+                    const img = document.createElement("img");
+                    img.src = authorThumbnail;
+                    img.alt = authorName;
+                    img.className = "thumbnail";
+
+                    // Create the name element
+                    const nameElement = document.createElement("h3");
+                    nameElement.textContent = authorName;
+
+                    // Create the citations display
+                    const citationElement = document.createElement("p");
+                    citationElement.textContent = `Citations: ${
+                      author.cited_by || "N/A"
+                    }`;
+
+                    // Append elements to the card
+                    card.appendChild(img);
+                    card.appendChild(nameElement);
+                    card.appendChild(citationElement);
+
+                    // Append the card to the output
+                    output.appendChild(card);
+                  })
+                  .catch((error) => {
+                    output.textContent = `Error fetching citations: ${error}`;
+                  });
+              });
+            } else {
+              output.textContent = "No author data found.";
+            }
+          })
+          .catch((error) => {
+            output.textContent = `Error: ${error}`;
+          });
+      });
+
+      function fetch_citations(data) {
+    console.log(data);
+    const author = data.author;
+    const output = document.getElementById("output");
+    output.innerHTML = "";
+
+    let labels = [];
+    let citationData = [];
+
+    const card = document.createElement("div");
+    card.className = "card";
+
+    // Check if cited_by and table exist
+    if (data.cited_by && data.cited_by.graph && data.cited_by.table) {
+        labels = data.cited_by.graph.map((entry) => entry.year);
+        citationData = data.cited_by.graph.map((entry) => entry.citations);
+        
+        // Store citation data globally so it can be accessed when adding to database
+        window.currentCitationData = {
+            labels: labels,
+            data: citationData
+        };
+    }
+
+    // Generate interests list
+    const interests = author.interests?.length
+        ? author.interests
+            .map((interest) => `<li>${interest.title}</li>`)
+            .join("")
+        : "<li>None listed</li>";
+
+    // Store the complete data object for later use
+    window.currentAuthorDetailedData = data;
+        
+    card.innerHTML = `
+        <img src="${author.thumbnail || ""}" alt="${author.name || "Author"}" />
+        <h3>${author.name || "Unknown Author"}</h3>
+        <p><strong>Affiliations:</strong> ${author.affiliations || "Not Available"}</p>
+        <p><strong>Total Citations:</strong> ${data.cited_by?.table[0]?.citations?.all || 0}</p>
+        <p><strong>H-Index:</strong> ${data.cited_by?.table[1]?.h_index?.all || 0}</p>
+        <p><strong>I-10 Index:</strong> ${data.cited_by?.table[2]?.i10_index?.all || 0}</p>
+        <p><strong>Interests:</strong></p>
+        <ul>${interests}</ul>
+        <p>
+            <strong>Link:</strong> 
+            <a href="${data.search_metadata.google_scholar_author_url}" target="_blank">
+                ${data.search_metadata.google_scholar_author_url}
+            </a>
+        </p>
+        <div>
+            <button onclick='showPapers(${JSON.stringify(data.articles)})'>Papers</button>
+            <button onclick='renderChart(${JSON.stringify(labels)}, ${JSON.stringify(citationData)})'>Citation Graph</button>
+            <button onclick="addAuthor('${author.name}', ${JSON.stringify(data.cited_by?.table[0]?.citations?.all || 0)}, 
+                                      ${JSON.stringify(data.cited_by?.table[1]?.h_index?.all || 0)}, 
+                                      ${JSON.stringify(data.cited_by?.table[2]?.i10_index?.all || 0)})">ADD</button>
+        </div>
+    `;  
+
+    output.appendChild(card);
+}
+
+    
+
+
+      function showPapers(articles) {
+        const papersContainer = document.getElementById("papersContainer");
+        const citationChartContainer = document.getElementById(
+          "citationChartContainer"
+        );
+
+        if (citationChartInstance) {
+          citationChartInstance.destroy();
+        }
+
+        if (!papersContainer) {
+          console.error("Error: papersContainer element not found.");
+          return;
+        }
+
+        papersContainer.innerHTML = ""; // Clear existing content
+
+        if (!articles || articles.length === 0) {
+          papersContainer.innerHTML = "<p>No papers available.</p>";
+          return;
+        }
+
+        // Add a header for the papers section
+        const header = document.createElement("h2");
+        header.innerText = "Papers by Author";
+        papersContainer.appendChild(header);
+
+        // Create a grid layout for paper cards
+        const grid = document.createElement("div");
+        grid.style.display = "grid";
+        grid.style.gridTemplateColumns = "repeat(auto-fit, minmax(300px, 1fr))";
+        grid.style.gap = "16px";
+
+        articles.forEach((article) => {
+          const card = document.createElement("div");
+          card.style.border = "1px solid #ddd";
+          card.style.borderRadius = "8px";
+          card.style.padding = "16px";
+          card.style.boxShadow = "0 4px 6px rgba(0, 0, 0, 0.1)";
+          card.style.backgroundColor = "#fff";
+
+          card.innerHTML = `
+            <h3 style="margin-top: 0; font-size: 1.25rem; color: #333;">${
+              article.title
+            }</h3>
+            <p style="margin: 8px 0; color: #555;">Authors: ${
+              article.authors || "Unknown"
+            }</p>
+            <p>Publication: ${article.publication}</p>
+            <p>Year: ${article.year}</p>
+            <a href="${article.link}" target="_blank" style="
+                display: inline-block;
+                text-decoration: none;
+                padding: 8px 12px;
+                background-color: #007BFF;
+                color: #fff;
+                border-radius: 4px;
+                font-size: 0.875rem;
+                transition: background-color 0.3s ease;
+            " 
+            onmouseover="this.style.backgroundColor='#0056b3';" 
+            onmouseout="this.style.backgroundColor='#007BFF';"
+            >Read Paper</a>
+        `;
+
+          grid.appendChild(card);
+        });
+
+        papersContainer.appendChild(grid);
+      }
+
+      // First, we need to create a way to track selected papers
+      window.selectedPapers = []; // Initialize an empty array to store paper data
+
+      // Modify your showPapers function to save the papers for later use
+      function showPapers(articles) {
+          const papersContainer = document.getElementById("papersContainer");
+          const citationChartContainer = document.getElementById("citationChartContainer");
+      
+          if (citationChartInstance) {
+              citationChartInstance.destroy();
+          }
+      
+          if (!papersContainer) {
+              console.error("Error: papersContainer element not found.");
+              return;
+          }
+      
+          papersContainer.innerHTML = ""; // Clear existing content
+          
+          // Save the articles to the global variable for later use when adding to DB
+          window.selectedPapers = articles;
+      
+          if (!articles || articles.length === 0) {
+              papersContainer.innerHTML = "<p>No papers available.</p>";
+              return;
+          }
+      
+          // Rest of your showPapers function remains the same...
+          // Add a header for the papers section
+          const header = document.createElement("h2");
+          header.innerText = "Papers by Author";
+          papersContainer.appendChild(header);
+      
+          // Create a grid layout for paper cards
+          const grid = document.createElement("div");
+          grid.style.display = "grid";
+          grid.style.gridTemplateColumns = "repeat(auto-fit, minmax(300px, 1fr))";
+          grid.style.gap = "16px";
+      
+          articles.forEach((article) => {
+              const card = document.createElement("div");
+              card.style.border = "1px solid #ddd";
+              card.style.borderRadius = "8px";
+              card.style.padding = "16px";
+              card.style.boxShadow = "0 4px 6px rgba(0, 0, 0, 0.1)";
+              card.style.backgroundColor = "#fff";
+      
+              card.innerHTML = `
+                  <h3 style="margin-top: 0; font-size: 1.25rem; color: #333;">${
+                      article.title
+                  }</h3>
+                  <p style="margin: 8px 0; color: #555;">Authors: ${
+                      article.authors || "Unknown"
+                  }</p>
+                  <p>Publication: ${article.publication}</p>
+                  <p>Year: ${article.year}</p>
+                  <p>No. of citations: ${article.cited_by?.value || 0}</p>    
+                  <a href="${article.link}" target="_blank" style="
+                      display: inline-block;
+                      text-decoration: none;
+                      padding: 8px 12px;
+                      background-color: #007BFF;
+                      color: #fff;
+                      border-radius: 4px;
+                      font-size: 0.875rem;
+                      transition: background-color 0.3s ease;
+                  " 
+                  onmouseover="this.style.backgroundColor='#0056b3';" 
+                  onmouseout="this.style.backgroundColor='#007BFF';"
+                  >Read Paper</a>
+              `;
+      
+              grid.appendChild(card);
+          });
+      
+          papersContainer.appendChild(grid);
+      }
+
+// Improve the addAuthor function to make sure it can handle papers properly
+async function addAuthor(authorName, totalCitations, hIndex, i10Index) {
+    try {
+        // Make sure we have papers to add
+        const papers = window.selectedPapers || [];
+        
+        if (papers.length === 0) {
+            alert("Please view the author's papers first before adding to database.");
+            return;
+        }
+
+        // Get citation data
+        const citationLabels = window.currentCitationData?.labels || [];
+        const citationCounts = window.currentCitationData?.data || [];
+        
+        // Get the author data from the stored object
+        const authorData = window.currentAuthorDetailedData;
+        const author = authorData?.author || {};
+        
+        // Extract interests as an array of strings
+        const interestsArray = author.interests 
+            ? author.interests.map(interest => interest.title) 
+            : [];
+        
+        // Add the author to Firestore with all metadata
+        const authorRef = await db.collection("authors").add({
+            name: authorName,
+            totalCitations: parseInt(totalCitations) || 0, // Parse as integers
+            hIndex: parseInt(hIndex) || 0,
+            i10Index: parseInt(i10Index) || 0,
+            interests: interestsArray,
+            affiliations: author.affiliations || "Not Available",
+            timestamp: new Date()
+        });
+        
+        console.log("Added author with ID: ", authorRef.id);
+        
+        // Create a batch for better performance
+        const batch = db.batch();
+        
+        // Add each paper to the papers subcollection
+        for (const paper of papers) {
+            const paperRef = db.collection(`authors/${authorRef.id}/papers`).doc();
+            batch.set(paperRef, {
+                title: paper.title || "Unknown Title",
+                link: paper.link || "",
+                authors: paper.authors || "",
+                publication: paper.publication || "Unknown Publication",
+                year: paper.year || "Unknown Year",
+                citations: paper.cited_by?.value || 0,
+                addedAt: new Date()
+            });
+        }
+        
+        // Add each citation entry to the citations subcollection
+        if (citationLabels.length > 0 && citationCounts.length > 0) {
+            citationLabels.forEach((year, index) => {
+                const citationRef = db.collection(`authors/${authorRef.id}/citations`).doc(year.toString());
+                batch.set(citationRef, {
+                    year: year,
+                    count: citationCounts[index],
+                    addedAt: new Date()
+                });
+            });
+        }
+        
+        // Commit the batch
+        await batch.commit();
+        
+        console.log(`Added ${papers.length} papers and ${citationLabels.length} citation entries for author ${authorName}`);
+        
+        alert(`Successfully added ${authorName} with all metadata, ${papers.length} papers, and ${citationLabels.length} citation entries to the database!`);
+    } catch (error) {
+        console.error("Error saving to Firestore:", error);
+        alert("Failed to save to database: " + error.message);
+    }
+}
+
+      function renderChart(labels, data) {
+        const ctx = document.getElementById("citationChart").getContext("2d");
+        const chartContainer = document.getElementById(
+          "citationChartContainer"
+        );
+        const papers = document.getElementById("papersContainer");
+        papers.innerHTML = "";
+        chartContainer.style.display = "block"; // Make chart visible
+        if (citationChartInstance) {
+          citationChartInstance.destroy();
+        }
+        citationChartInstance = new Chart(ctx, {
+          type: "bar",
+          data: {
+            labels: labels,
+            datasets: [
+              {
+                label: "Citations Per Year",
+                data: data,
+                backgroundColor: "rgba(75, 192, 192, 0.2)",
+                borderColor: "rgba(75, 192, 192, 1)",
+                borderWidth: 1,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            scales: {
+              y: {
+                beginAtZero: true,
+                title: {
+                  display: true,
+                  text: "Number of Citations",
+                },
+              },
+              x: {
+                title: {
+                  display: true,
+                  text: "Year",
+                },
+              },
+            },
+          },
+        });
+      }
+
+      window.addEventListener("scroll", () => {
+        const { scrollTop, scrollHeight, clientHeight } =
+          document.documentElement;
+
+        // Log the current scroll values
+        console.log(scrollTop, scrollHeight, clientHeight);
+
+        // Check if the user has reached the end of the page
+        if (scrollTop + clientHeight >= scrollHeight) {
+          fetch(
+            `/next_page?author=${encodeURIComponent(
+              author.name
+            )}&author_after=${encodeURIComponent(
+              author.pagination.next_page_token
+            )}`
+          )
+            .then((response) => response.json())
+            .then((citationData) => {
+              console.log(citationData);
+            });
+        }
+      });
+    </script>
+  </body>
+</html>

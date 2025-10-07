@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Add Dummy Author to Firestore</title>
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+</head>
+<body>
+  <h2>📚 Add Dummy Author to Firestore</h2>
+  <button onclick="addDummyAuthor()">Add Dummy Author</button>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyDfnKgKseLomnmxqINmxkjET1CKexLd-EY",
+      authDomain: "publication-summary-136b8.firebaseapp.com",
+      projectId: "publication-summary-136b8",
+      storageBucket: "publication-summary-136b8.appspot.com",
+      messagingSenderId: "1084087577958",
+      appId: "1:1084087577958:web:e00a69cf3a455c9c982ca7",
+      measurementId: "G-FJGJ3ZPPNR"
+    };
+
+    // Initialize Firebase
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    function addDummyAuthor() {
+      const dummyData = {
+        name: "Dr. Shruti",
+        affiliation: "Francis College of Engineering",
+        email: "shruti.s@example.com",
+        publications: [
+          { title: "AI in Education", year: 2022 },
+          { title: "Smart Cities and IoT", year: 2023 }
+        ],
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      };
+
+      db.collection("authors").add(dummyData)
+        .then((docRef) => {
+          alert("✅ Author added with ID: " + docRef.id);
+          fetchAuthors(); // Read all docs
+        })
+        .catch((error) => {
+          console.error("❌ Error:", error);
+          alert("Error adding dummy data.");
+        });
+    }
+
+    function fetchAuthors() {
+      db.collection("authors").get()
+        .then((querySnapshot) => {
+          console.log("📋 All Authors:");
+          querySnapshot.forEach((doc) => {
+            console.log(doc.id, "=>", doc.data());
+          });
+        });
+    }
+  </script>
+</body>
+</html>
